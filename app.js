@@ -289,11 +289,17 @@ function cartCalc(c){
   const tip=r2(Object.values(c.tips||{}).reduce((a,v)=>a+(+v||0),0));
   return{sub,disc,pts,base,net,tax,tip,total:r2(total+tip),beforeTip:r2(total)};
 }
+const HOME_FEE=35,HOME_TAG="[DOMICILIO]";
+function isHomeCat(s){return!!s&&s.kind==="service"&&/^(masajes?|faciales?)$/i.test(String(s.cat||"").trim())}
+function homeFee(s){return isHomeCat(s)?HOME_FEE:0}
+function apptHome(a){return String((a&&a.note)||"").startsWith(HOME_TAG)}
+function stripHome(n){return String(n||"").replace(HOME_TAG,"").replace(/^\s+/,"")}
 function addToCart(sid){
   const s=byId("services",sid);if(!s)return;
   if(s.kind==="product"&&(+s.stock||0)<=0){toast("Sin existencias de "+s.name);return}
   const ex=S.cart.items.find(i=>i.sid===sid&&!i.pkgUse&&s.kind!=="service");
-  if(ex)ex.qty++;else S.cart.items.push({key:uid(),sid,kind:s.kind,name:s.name,price:+s.price||0,qty:1,staffId:s.kind==="service"?(S.staff.find(x=>x.active!==false)||{}).id||"":"",cat:s.cat||"",commission:s.commission});
+  const hf=S.posHome?homeFee(s):0;
+  if(ex)ex.qty++;else S.cart.items.push({key:uid(),sid,kind:s.kind,name:s.name+(hf?" · Domicilio":""),price:(+s.price||0)+hf,qty:1,staffId:s.kind==="service"?(S.staff.find(x=>x.active!==false)||{}).id||"":"",cat:s.cat||"",commission:s.commission});
   render();
 }
 function cartClient(){return S.cart.clientId?byId("clients",S.cart.clientId):null}
@@ -307,7 +313,7 @@ function vVenta(){
     const low=s.kind==="product"&&(+s.stock||0)<=(+s.lowStock||3);
     const meta=s.kind==="service"?(s.dur||60)+" min":s.kind==="product"?(low?'<span class="pill '+((+s.stock||0)<=0?"p-bad":"p-warn")+'">'+(+s.stock||0)+' en bodega</span>':(+s.stock||0)+" en bodega"):s.kind==="package"?(s.sessions||1)+" sesiones":"Monto libre";
     const col=s.kind==="service"?"var(--accent)":s.kind==="product"?"var(--sage)":s.kind==="package"?"var(--blue)":"var(--amber)";
-    return'<button class="tile" data-act="addcart" data-id="'+s.id+'"><i class="stripe" style="background:'+col+'"></i><span class="t-name">'+esc(s.name)+'</span><span class="t-meta">'+meta+'</span><span class="t-price"><b>'+usd(s.price)+'</b><span>'+crc(s.price)+'</span></span></button>';
+    return'<button class="tile" data-act="addcart" data-id="'+s.id+'"><i class="stripe" style="background:'+col+'"></i><span class="t-name">'+esc(s.name)+'</span><span class="t-meta">'+meta+'</span><span class="t-price"><b>'+usd((+s.price||0)+(S.posHome?homeFee(s):0))+'</b><span>'+crc((+s.price||0)+(S.posHome?homeFee(s):0))+'</span></span></button>';
   }).join(""):'<div class="empty card" style="grid-column:1/-1"><b>'+(S.services.length?"Nada coincide con la búsqueda":"Tu catálogo está vacío")+'</b>'+(S.services.length?"Prueba con otra palabra o categoría.":"Agrega servicios y productos en Catálogo.")+'</div>';
   const pk=cl&&(cl.packages||[]).filter(p=>p.left>0);
   const items=S.cart.items.length?S.cart.items.map(i=>{
@@ -325,7 +331,7 @@ function vVenta(){
   +'<div class="row"><button class="btn" data-act="openapptlist">Cobrar una cita</button></div></div>'
   +'<div class="pos"><section>'
   +'<div class="row"><div class="grow" style="position:relative"><input id="posq" data-chg="posq" placeholder="Buscar servicio o producto" value="'+esc(S.posQ)+'" aria-label="Buscar"></div></div>'
-  +'<div class="chips" style="margin-top:10px">'+cats().map(c=>'<button class="chip" data-act="poscat" data-c="'+esc(c)+'" aria-pressed="'+(S.posCat===c)+'">'+esc(c)+'</button>').join("")+'</div>'
+  +'<div class="chips" style="margin-top:10px">'+cats().map(c=>'<button class="chip" data-act="poscat" data-c="'+esc(c)+'" aria-pressed="'+(S.posCat===c)+'">'+esc(c)+'</button>').join("")+'<button class="chip" data-act="poshome" aria-pressed="'+(!!S.posHome)+'" style="margin-left:auto">Domicilio +'+usd(HOME_FEE)+'</button></div>'
   +'<div class="tiles">'+tiles+'</div></section>'
   +'<aside class="card cart"><div class="cart-h"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Venta actual</h2>'+(S.cart.items.length?'<button class="btn ghost small" data-act="clearcart">Vaciar</button>':"")+'</div>'
   +(S.cart.apptId?'<div class="small muted" style="margin-top:4px">Cobro de cita · '+esc((byId("appts",S.cart.apptId)||{}).time||"")+'</div>':"")
@@ -365,7 +371,7 @@ function vAgenda(){
       if(a.kind==="bloqueo"){grid+='<div class="appt block" style="top:'+top+'px;height:'+h+'px" data-act="openappt" data-id="'+a.id+'"><b>'+esc(a.note||"Bloqueado")+'</b><span>'+a.time+' · '+dur+' min</span></div>';return}
       const col=c.color;const stt=STATUS[a.status||"reservada"];
       grid+='<div class="appt st-'+(a.status||"reservada")+'" style="top:'+top+'px;height:'+h+'px;background:color-mix(in srgb,'+col+' 14%,var(--surface));border-color:color-mix(in srgb,'+col+' 45%,transparent)" data-act="openappt" data-id="'+a.id+'">'
-      +'<b>'+esc(a.clientName||"Cliente")+'</b><span>'+a.time+' · '+esc(a.serviceName||"")+'</span>'+(h>58?'<span><span class="pill '+stt[1]+'">'+stt[0]+'</span>'+(a.room?' '+esc(a.room):"")+(a.deposit?' · seña '+usd(a.deposit):"")+'</span>':"")
+      +'<b>'+esc(a.clientName||"Cliente")+'</b><span>'+a.time+' · '+esc(a.serviceName||"")+(apptHome(a)?' · Domicilio':"")+'</span>'+(h>58?'<span><span class="pill '+stt[1]+'">'+stt[0]+'</span>'+(a.room?' '+esc(a.room):"")+(a.deposit?' · seña '+usd(a.deposit):"")+'</span>':"")
       +(buf?'<i class="buf" style="height:'+(buf/60*H)+'px" title="Limpieza '+buf+' min"></i>':"")+'</div>';
     });
     if(S.agDate===today()){const nm=new Date().getHours()*60+new Date().getMinutes();if(nm>=open&&nm<=close)grid+='<div class="nowline" style="top:'+((nm-open)/60*H)+'px"></div>'}
@@ -374,7 +380,7 @@ function vAgenda(){
   grid+='</div>';
   const live=ap.filter(a=>a.kind!=="bloqueo"&&a.main!==false);
   const conf=live.filter(a=>["confirmada","llego","completada"].includes(a.status)).length;
-  const exp=live.filter(a=>!["cancelada","noshow"].includes(a.status)).reduce((s,a)=>s+(+((byId("services",a.serviceId)||{}).price)||0),0);
+  const exp=live.filter(a=>!["cancelada","noshow"].includes(a.status)).reduce((s,a)=>{const sv=byId("services",a.serviceId)||{};return s+(+sv.price||0)+(apptHome(a)?homeFee(sv):0)},0);
   return'<div class="top"><div><h1><em>Agenda</em> del día</h1><div class="sub">'+new Date(S.agDate+"T12:00:00").toLocaleDateString("es-CR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+'</div></div>'
   +'<div class="row"><button class="btn" data-act="agday" data-d="-1" aria-label="Día anterior">'+I.left+'</button><input type="date" id="agdate" data-chg="agdate" value="'+S.agDate+'" style="width:auto"><button class="btn" data-act="agday" data-d="1" aria-label="Día siguiente">'+I.right+'</button><button class="btn" data-act="agtoday">Hoy</button><button class="btn" data-act="newblock">Bloquear horario</button><button class="btn primary" data-act="newappt" data-t="" data-s="">'+I.plus+'Nueva cita</button></div></div>'
   +'<div class="row" style="margin-bottom:12px"><div class="chips grow"><button class="chip" data-act="agstaff" data-s="" aria-pressed="'+(!S.agStaff)+'">Todas ('+staff.length+')</button>'+staff.map(s=>'<button class="chip" data-act="agstaff" data-s="'+s.id+'" aria-pressed="'+(S.agStaff===s.id)+'"><span class="dot" style="background:'+s.color+'"></span>'+esc(s.name)+'</button>').join("")+'</div><button class="btn" data-act="newstaff">'+I.plus+'Terapeuta</button><button class="btn ghost" data-act="nav" data-v="equipo">Editar o eliminar terapeutas</button></div>'
@@ -574,7 +580,8 @@ function mAppt(id,pre){
   +'<label class="f">Fecha<input id="a_dt" type="date" value="'+esc(a.date)+'"></label><label class="f">Hora<input id="a_tm" type="time" step="300" value="'+esc(a.time)+'"></label>'
   +'<label class="f">Sala<select id="a_rm"><option value="">Sin sala</option>'+(S.settings.rooms||[]).map(r=>'<option'+(a.room===r?" selected":"")+'>'+esc(r)+'</option>').join("")+'</select></label><label class="f">Seña recibida (USD)<input id="a_dep" type="number" step="1" min="0" value="'+esc(a.deposit||"")+'" placeholder="Sugerida '+S.settings.depositPct+'%"></label></div>'
   +'<div><div class="small muted" style="font-weight:600;margin-bottom:6px">Estado</div><div class="chips" id="a_status">'+Object.entries(STATUS).map(([k,v])=>'<button type="button" class="chip" data-act="apstatus" data-s="'+k+'" aria-pressed="'+((a.status||"reservada")===k)+'">'+v[0]+'</button>').join("")+'</div></div>'
-  +'<label class="f">Notas<textarea id="a_nt" placeholder="Pedidos especiales, alergias, ocasión…">'+esc(a.note||"")+'</textarea></label><div id="a_warn"></div>';
+  +'<label class="f" style="flex-direction:row;align-items:center;gap:8px"><input id="a_home" type="checkbox"'+(apptHome(a)?" checked":"")+' style="width:auto"><span>Servicio a domicilio (+'+usd(HOME_FEE)+' en masajes y faciales)</span></label>'
+  +'<label class="f">Notas<textarea id="a_nt" placeholder="Pedidos especiales, alergias, ocasión…">'+esc(stripHome(a.note))+'</textarea></label><div id="a_warn"></div>';
   modal(id?"Cita":"Nueva cita",body,(id?'<button class="btn danger" data-act="delappt" data-id="'+id+'">Eliminar</button><span class="grow"></span><button class="btn" data-act="chargeappt" data-id="'+id+'">Cobrar</button>':"")+'<button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="saveappt" data-id="'+(id||"")+'">Guardar</button>',true);
   document.getElementById("modalRoot").dataset.status=a.status||"reservada";
 }
@@ -586,7 +593,7 @@ async function saveAppt(id,force){
   let cl=S.clients.find(c=>c.name.toLowerCase()===cn.toLowerCase());
   if(!cl){const nid=await add("clients",{name:cn,phone:val("a_ph"),points:0,packages:[],createdAt:Date.now(),prefs:{},intake:{}});cl={id:nid,name:cn}}
   const cur=id?byId("appts",id):{};
-  const a={...cur,kind:"cita",date:val("a_dt"),time:val("a_tm"),serviceId:sv.id||"",serviceName:sv.name||"",dur:sv.dur||60,buffer:sv.buffer||0,staffId:val("a_st"),room:val("a_rm"),deposit:r2(val("a_dep")),status:document.getElementById("modalRoot").dataset.status||"reservada",clientId:cl.id,clientName:cl.name,phone:val("a_ph"),note:val("a_nt"),createdAt:cur.createdAt||Date.now()};
+  const a={...cur,kind:"cita",date:val("a_dt"),time:val("a_tm"),serviceId:sv.id||"",serviceName:sv.name||"",dur:sv.dur||60,buffer:sv.buffer||0,staffId:val("a_st"),room:val("a_rm"),deposit:r2(val("a_dep")),status:document.getElementById("modalRoot").dataset.status||"reservada",clientId:cl.id,clientName:cl.name,phone:val("a_ph"),note:((document.getElementById("a_home")||{}).checked?HOME_TAG+" ":"")+val("a_nt"),createdAt:cur.createdAt||Date.now()};
   const ov=overlap(a,id).filter(x=>x.kind==="bloqueo");
   if(ov.length&&!force){document.getElementById("a_warn").innerHTML='<div class="banner" style="margin:0">Choca con '+ov.map(x=>esc(x.clientName||x.note||"un bloqueo")+" ("+x.time+")").join(", ")+'. <button class="btn small" data-act="saveappt" data-id="'+(id||"")+'" data-force="1">Guardar de todos modos</button></div>';return}
   try{if(id)await put("appts",id,a);else await add("appts",a)}
@@ -598,7 +605,8 @@ function mWait(){modal("Agregar a lista de espera",'<div class="grid2"><label cl
 function mApptList(){const ap=dayAppts(today()).filter(a=>a.kind!=="bloqueo"&&a.main!==false&&!["cancelada","noshow","completada"].includes(a.status)).sort((a,b)=>a.time.localeCompare(b.time));
   modal("Cobrar una cita de hoy",ap.length?'<div class="list">'+ap.map(a=>'<div class="li"><span class="num" style="width:48px">'+a.time+'</span><div class="grow"><b>'+esc(a.clientName)+'</b><div class="small muted">'+esc(a.serviceName)+' · '+esc(staffName(a.staffId))+(a.deposit?' · seña '+usd(a.deposit):"")+'</div></div><button class="btn primary small" data-act="chargeappt" data-id="'+a.id+'">Cobrar</button></div>').join("")+'</div>':'<div class="empty"><b>No hay citas pendientes hoy</b>Las citas completadas o canceladas no aparecen.</div>')}
 function loadAppt(id){const a=byId("appts",id);if(!a)return;const sv=byId("services",a.serviceId);S.cart=newCart();S.cart.apptId=id;S.cart.clientId=a.clientId||null;
-  if(sv)S.cart.items.push({key:uid(),sid:sv.id,kind:"service",name:sv.name,price:+sv.price||0,qty:1,staffId:a.staffId||"",cat:sv.cat||"",commission:sv.commission});
+  const hf=apptHome(a)?homeFee(sv):0;
+  if(sv)S.cart.items.push({key:uid(),sid:sv.id,kind:"service",name:sv.name+(hf?" · Domicilio":""),price:(+sv.price||0)+hf,qty:1,staffId:a.staffId||"",cat:sv.cat||"",commission:sv.commission});
   if(a.deposit){S.cart.depositApplied=+a.deposit}
   closeModal();S.view="venta";render();toast("Cita cargada en la venta")}
 
@@ -701,6 +709,7 @@ document.addEventListener("click",async e=>{
    case"logout":if(t.dataset.sure){if(sb)await sb.auth.signOut()}else{t.dataset.sure="1";t.textContent="Confirmar salir"}break;
    case"addcart":addToCart(d.id);break;
    case"poscat":S.posCat=d.c;render();break;
+   case"poshome":S.posHome=!S.posHome;render();break;
    case"qty":{const i=S.cart.items.find(x=>x.key===d.k);if(i){i.qty+=+d.d;if(i.qty<=0)S.cart.items=S.cart.items.filter(x=>x!==i)}render();break}
    case"rmitem":S.cart.items=S.cart.items.filter(x=>x.key!==d.k);render();break;
    case"usepkg":{const i=S.cart.items.find(x=>x.key===d.k);if(i)i.pkgUse=true;render();break}
