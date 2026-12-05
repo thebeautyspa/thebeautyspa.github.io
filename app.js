@@ -184,11 +184,11 @@ const ALARM={ctx:null,on:(function(){try{return localStorage.getItem("spa-alarma
     document.getElementById("alarmTxt").textContent="🔔 "+msg+(this.unlocked()?"":" · toca la pantalla para activar el sonido")},
   toggle(){this.on=!this.on;try{localStorage.setItem("spa-alarma",this.on?"on":"off")}catch(e){}if(this.on){this.unlock();this.chime()}else this.silence();this.ui()},
   test(){this.unlock();setTimeout(()=>{this.on=true;this.ring("Prueba de alarma")},60)},
-  ui(){const b=document.getElementById("alarmBtn");if(!b)return;
+  ui(){const bs=document.querySelectorAll(".alarmBtn");const b={set textContent(v){bs.forEach(x=>x.textContent=v)},set className(v){bs.forEach(x=>{x.classList.toggle("warn",/warn/.test(v))})}};if(!bs.length)return;
     b.textContent=!this.on?"🔕 Alarma apagada":this.unlocked()?"🔔 Alarma activa":"🔔 Toca para activar sonido";
-    b.className="btn small"+(this.on&&!this.unlocked()?" warn":"")}};
+    b.className=(this.on&&!this.unlocked()?"warn":"")}};
 ["pointerdown","touchend","keydown","click"].forEach(ev=>document.addEventListener(ev,()=>{if(!ALARM.unlocked())ALARM.unlock()},{passive:true}));
-document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("#alarmBtn");if(b)ALARM.toggle();const t=e.target.closest&&e.target.closest("#alarmTest");if(t)ALARM.test()});
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest(".alarmBtn");if(b)ALARM.toggle();const t=e.target.closest&&e.target.closest(".alarmTest");if(t)ALARM.test()});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)ALARM.unlock()});
 window.ALARM=ALARM;setInterval(()=>ALARM.ui(),3000);
 
@@ -202,9 +202,9 @@ const PUSH={ok(){return"serviceWorker"in navigator&&"PushManager"in window&&"Not
     try{const p=await Notification.requestPermission();if(p!=="granted"){toast("Permiso de notificaciones denegado. Actívalo en Ajustes del iPad > Notificaciones > The Beauty Spa.");this.ui();return}
       await this.sub();toast("Aviso activado: sonará aunque el iPad esté bloqueado");}catch(e){toast("No se pudo activar el aviso: "+(e&&e.message||e))}this.ui()},
   async sync(){try{if(this.ok()&&Notification.permission==="granted")await this.sub()}catch(e){console.warn("push",e&&e.message)}this.ui()},
-  ui(){const b=document.getElementById("pushBtn");if(!b)return;
+  ui(){const ps=document.querySelectorAll(".pushBtn");if(!ps.length)return;const b={set textContent(v){ps.forEach(x=>x.textContent=v)}};
     b.textContent=!this.ok()?"📲 Aviso bloqueado: agrega a inicio":Notification.permission==="granted"?"📲 Aviso con pantalla bloqueada: activo":"📲 Activar aviso con pantalla bloqueada"}};
-document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("#pushBtn"))PUSH.enable()});
+document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest(".pushBtn"))PUSH.enable()});
 async function syncCitas(full){
   const t=today();let desde=full?addDays(t,-400):addDays(t,-1);if(!full&&needFrom&&needFrom<desde)desde=needFrom<addDays(t,-400)?addDays(t,-400):needFrom;needFrom="";
   const rows=await rpc("spa_pos_citas_listar",{p_tenant:TENANT,p_desde:desde,p_hasta:addDays(t,365)})||[];
@@ -538,6 +538,7 @@ function cashFor(from,to,ok){let c=0,u=0,ch=0;ok.forEach(s=>{(s.payments||[]).fo
 function vAjustes(){
   const s=S.settings;
   return'<div class="top"><div><h1><em>Ajustes</em></h1><div class="sub">Datos del negocio, impuestos, tipo de cambio, salas y lealtad</div></div></div>'
+  +'<div class="card" style="display:flex;flex-direction:column;gap:12px;max-width:820px;margin-bottom:14px"><h3>Avisos de reservas nuevas</h3><div class="sub">Para que suene cuando entra una reserva del link. Con el iPad bloqueado solo suena el aviso de pantalla bloqueada (la app debe estar agregada a la pantalla de inicio).</div><div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn primary pushBtn" type="button">📲 Activar aviso con pantalla bloqueada</button><button class="btn alarmBtn" type="button">🔔 Alarma activa</button><button class="btn alarmTest" type="button">Probar alarma</button></div></div>'
   +'<form id="setform" class="card" style="display:flex;flex-direction:column;gap:14px;max-width:820px">'
   +'<h3>Negocio</h3><div class="grid2"><label class="f">Nombre<input id="s_name" name="name" value="'+esc(s.name)+'"></label><label class="f">Ubicación<input id="s_place" name="place" value="'+esc(s.place)+'"></label><label class="f">Teléfono / WhatsApp<input id="s_phone" name="phone" value="'+esc(s.phone)+'"></label><label class="f">Correo<input id="s_email" name="email" value="'+esc(s.email)+'"></label></div>'
   +'<h3>Moneda e impuestos</h3><div class="grid3"><label class="f">Colones por $1<input id="s_rate" name="rate" type="number" step="0.01" value="'+esc(s.rate)+'"></label><label class="f">IVA<select id="s_taxMode" name="taxMode"><option value="included"'+(s.taxMode==="included"?" selected":"")+'>Incluido en el precio</option><option value="add"'+(s.taxMode==="add"?" selected":"")+'>Se suma al cobrar</option><option value="none"'+(s.taxMode==="none"?" selected":"")+'>No cobrar IVA</option></select></label><label class="f">Porcentaje de IVA<input id="s_taxPct" name="taxPct" type="number" step="0.5" value="'+esc(s.taxPct)+'"></label></div>'
