@@ -191,6 +191,20 @@ const ALARM={ctx:null,on:(function(){try{return localStorage.getItem("spa-alarma
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("#alarmBtn");if(b)ALARM.toggle();const t=e.target.closest&&e.target.closest("#alarmTest");if(t)ALARM.test()});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)ALARM.unlock()});
 window.ALARM=ALARM;setInterval(()=>ALARM.ui(),3000);
+
+/* ---------- aviso push (suena con la pantalla bloqueada) ---------- */
+const PUSH={ok(){return"serviceWorker"in navigator&&"PushManager"in window&&"Notification"in window},
+  b64(v){const p="=".repeat((4-v.length%4)%4),r=(v+p).replace(/-/g,"+").replace(/_/g,"/"),a=atob(r),o=new Uint8Array(a.length);for(let i=0;i<a.length;i++)o[i]=a.charCodeAt(i);return o},
+  async sub(){const reg=await navigator.serviceWorker.ready;let s=await reg.pushManager.getSubscription();
+    if(!s){const k=await rpc("spa_push_clave",{p_tenant:TENANT});s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:this.b64(k)})}
+    const j=s.toJSON();await rpc("spa_push_guardar",{p_tenant:TENANT,p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth});return s},
+  async enable(){if(!this.ok()){toast("Para el aviso con pantalla bloqueada agrega la app a la pantalla de inicio (Compartir > Agregar a inicio) y ábrela desde ahí.");return}
+    try{const p=await Notification.requestPermission();if(p!=="granted"){toast("Permiso de notificaciones denegado. Actívalo en Ajustes del iPad > Notificaciones > The Beauty Spa.");this.ui();return}
+      await this.sub();toast("Aviso activado: sonará aunque el iPad esté bloqueado");}catch(e){toast("No se pudo activar el aviso: "+(e&&e.message||e))}this.ui()},
+  async sync(){try{if(this.ok()&&Notification.permission==="granted")await this.sub()}catch(e){console.warn("push",e&&e.message)}this.ui()},
+  ui(){const b=document.getElementById("pushBtn");if(!b)return;
+    b.textContent=!this.ok()?"📲 Aviso bloqueado: agrega a inicio":Notification.permission==="granted"?"📲 Aviso con pantalla bloqueada: activo":"📲 Activar aviso con pantalla bloqueada"}};
+document.addEventListener("click",e=>{if(e.target.closest&&e.target.closest("#pushBtn"))PUSH.enable()});
 async function syncCitas(full){
   const t=today();let desde=full?addDays(t,-400):addDays(t,-1);if(!full&&needFrom&&needFrom<desde)desde=needFrom<addDays(t,-400)?addDays(t,-400):needFrom;needFrom="";
   const rows=await rpc("spa_pos_citas_listar",{p_tenant:TENANT,p_desde:desde,p_hasta:addDays(t,365)})||[];
@@ -261,7 +275,7 @@ async function start(session){
     if(/JWT|401|invalid.*token/i.test(String(e&&e.message))){try{await sb.auth.signOut()}catch(x){}gate("login","La sesión venció. Entra de nuevo.");return}
     gate("load","Sin conexión. Reintentando…");start.t=setTimeout(()=>start(session),5000);return}
   started=true;lastDoc="";citasSig="";syncDocs.sig="";seenCod=null;
-  await sync(true);gate("off");render();startRT();
+  await sync(true);gate("off");render();startRT();PUSH.sync();
   timers=[setInterval(()=>{if(!document.hidden)fresh(false)},20000),setInterval(()=>{if(!document.hidden)fresh(true)},300000)];
 }
 async function checkSession(){try{const r=await sb.auth.getSession();if(!r.data.session&&started){stop();gate("login","La sesión venció. Entra de nuevo.")}}catch(e){}}
