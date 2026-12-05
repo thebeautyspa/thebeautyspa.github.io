@@ -160,11 +160,42 @@ function rebuild(){
 
 /* ---------- sincronización ---------- */
 async function loadBase(){const b=await rpc("spa_pos_base",{p_tenant:TENANT});BASE=b&&typeof b==="object"?b:EMPTY_BASE;S.canEdit=BASE.rol==="admin"}
+
+/* ---------- alarma sonora de reservas nuevas ---------- */
+const ALARM={ctx:null,on:(function(){try{return localStorage.getItem("spa-alarma")!=="off"}catch(e){return true}})(),timer:null,stopT:null,title:document.title,blink:null,
+  unlocked(){return!!this.ctx&&this.ctx.state==="running"},
+  unlock(){try{if(!this.ctx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return;this.ctx=new C()}
+    if(this.ctx.state!=="running")this.ctx.resume().then(()=>this.ui()).catch(()=>{});
+    const b=this.ctx.createBuffer(1,1,22050),n=this.ctx.createBufferSource();n.buffer=b;n.connect(this.ctx.destination);n.start(0)}catch(e){}this.ui()},
+  tone(f,t0,d,v){const c=this.ctx,o=c.createOscillator(),g=c.createGain();o.type="sine";o.frequency.value=f;
+    g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(v,t0+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t0+d);
+    o.connect(g);g.connect(c.destination);o.start(t0);o.stop(t0+d+0.05)},
+  chime(){if(!this.unlocked())return;const t=this.ctx.currentTime;
+    [[880,0],[1175,0.28],[1480,0.56],[880,1.0],[1175,1.28],[1480,1.56]].forEach(x=>this.tone(x[0],t+x[1],0.55,0.9));
+    try{if(navigator.vibrate)navigator.vibrate([300,150,300,150,300])}catch(e){}},
+  ring(msg){if(!this.on)return;this.show(msg);this.chime();clearInterval(this.timer);this.timer=setInterval(()=>this.chime(),4000);
+    clearTimeout(this.stopT);this.stopT=setTimeout(()=>this.silence(),180000);
+    clearInterval(this.blink);let k=0;this.blink=setInterval(()=>{document.title=(k++%2?this.title:"🔔 NUEVA RESERVA")},900)},
+  silence(){clearInterval(this.timer);clearTimeout(this.stopT);clearInterval(this.blink);this.timer=null;document.title=this.title;
+    const el=document.getElementById("alarmBar");if(el)el.remove()},
+  show(msg){let el=document.getElementById("alarmBar");if(!el){el=document.createElement("div");el.id="alarmBar";el.setAttribute("role","alert");
+      el.innerHTML='<span id="alarmTxt"></span><button type="button" id="alarmOk">Silenciar</button>';document.body.appendChild(el);
+      document.getElementById("alarmOk").addEventListener("click",()=>ALARM.silence())}
+    document.getElementById("alarmTxt").textContent="🔔 "+msg+(this.unlocked()?"":" · toca la pantalla para activar el sonido")},
+  toggle(){this.on=!this.on;try{localStorage.setItem("spa-alarma",this.on?"on":"off")}catch(e){}if(this.on){this.unlock();this.chime()}else this.silence();this.ui()},
+  test(){this.unlock();setTimeout(()=>{this.on=true;this.ring("Prueba de alarma")},60)},
+  ui(){const b=document.getElementById("alarmBtn");if(!b)return;
+    b.textContent=!this.on?"🔕 Alarma apagada":this.unlocked()?"🔔 Alarma activa":"🔔 Toca para activar sonido";
+    b.className="btn small"+(this.on&&!this.unlocked()?" warn":"")}};
+["pointerdown","touchend","keydown","click"].forEach(ev=>document.addEventListener(ev,()=>{if(!ALARM.unlocked())ALARM.unlock()},{passive:true}));
+document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("#alarmBtn");if(b)ALARM.toggle();const t=e.target.closest&&e.target.closest("#alarmTest");if(t)ALARM.test()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)ALARM.unlock()});
+window.ALARM=ALARM;setInterval(()=>ALARM.ui(),3000);
 async function syncCitas(full){
   const t=today();let desde=full?addDays(t,-400):addDays(t,-1);if(!full&&needFrom&&needFrom<desde)desde=needFrom<addDays(t,-400)?addDays(t,-400):needFrom;needFrom="";
   const rows=await rpc("spa_pos_citas_listar",{p_tenant:TENANT,p_desde:desde,p_hasta:addDays(t,365)})||[];
   const next=(full?[]:CITAS.filter(r=>r.fecha<desde)).concat(rows);
-  if(seenCod){const nu=rows.filter(r=>!seenCod.has(r.codigo)&&r.origen!=="mostrador"&&r.estado==="confirmada");if(nu.length)toast("Nueva reserva: "+nu[0].nombre+" · "+fmtDate(nu[0].fecha)+" "+nu[0].hora+(nu.length>1?" (+"+(nu.length-1)+")":""))}
+  if(seenCod){const nu=rows.filter(r=>!seenCod.has(r.codigo)&&r.origen!=="mostrador"&&r.estado==="confirmada");if(nu.length){const m="Nueva reserva: "+nu[0].nombre+" · "+fmtDate(nu[0].fecha)+" "+nu[0].hora+(nu.length>1?" (+"+(nu.length-1)+")":"");toast(m);ALARM.ring(m)}}
   seenCod=new Set(next.map(r=>r.codigo));
   const sig=JSON.stringify(next);if(sig===citasSig)return false;citasSig=sig;CITAS=next;return true}
 async function syncDocs(full){
